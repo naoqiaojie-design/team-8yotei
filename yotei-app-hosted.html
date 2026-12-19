@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>予定管理アプリ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f5f7fb;--card:#fff;--tx:#1b2433;--sub:#6b7686;--bl:#2563eb;--bl2:#dbe7ff;--bd:#e1e6ee;--rd:#dc2626;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1420;--card:#192031;--tx:#e8edf6;--sub:#93a0b4;--bl:#5b8cff;--bl2:#22345e;--bd:#2a3347;--rd:#f87171}}
+:root[data-theme="dark"]{--bg:#0f1420;--card:#192031;--tx:#e8edf6;--sub:#93a0b4;--bl:#5b8cff;--bl2:#22345e;--bd:#2a3347;--rd:#f87171}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:520px;margin:0 auto;padding:12px 14px 90px}
+header{display:flex;align-items:center;gap:10px;padding:6px 0 10px}
+header h1{font-size:18px;margin:0;flex:1}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--bl);color:#fff;border:0;border-radius:10px;padding:9px 14px;cursor:pointer}
+.btn.ghost{background:var(--bl2);color:var(--bl)}
+.btn.del{background:transparent;color:var(--rd);padding:4px 8px}
+.ic{background:none;border:0;font-size:22px;cursor:pointer;padding:4px 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.ribbon{background:var(--bl);color:#fff;border-radius:14px;padding:14px 16px;margin:6px 0 10px}
+.ribbon small{opacity:.85;display:block}
+.ribbon ul{margin:6px 0 0;padding-left:18px}
+.blink{animation:bl 1.2s ease-in-out infinite}
+@keyframes bl{50%{opacity:.45}}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.cal .h{color:var(--sub);font-size:12px}
+.cal button{border:0;background:none;border-radius:10px;padding:8px 0;cursor:pointer;position:relative;min-height:42px}
+.cal button.t{outline:2px solid var(--bl)}
+.cal button.s{background:var(--bl);color:#fff}
+.cal button.o{opacity:.35}
+.dot{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--bl)}
+.s .dot{background:#fff}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.it{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.it:last-child{border:0}
+.it .m{flex:1;cursor:pointer}
+.tag{font-size:11px;border-radius:6px;padding:1px 6px;background:var(--bl2);color:var(--bl)}
+.row{display:flex;gap:8px;margin:6px 0;flex-wrap:wrap}
+.row>*{flex:1;min-width:0}
+input,select{width:100%;padding:9px;border:1px solid var(--bd);border-radius:10px;background:var(--bg)}
+label.sw{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+label.sw input{width:auto}
+.muted{color:var(--sub);font-size:13px}
+nav.b{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px))}
+nav.b button{flex:1;border:0;background:none;font-size:12px;color:var(--sub);cursor:pointer;padding:4px}
+nav.b button.on{color:var(--bl);font-weight:700}
+nav.b span{display:block;font-size:20px}
+.toast{position:fixed;left:14px;right:14px;top:calc(10px + env(safe-area-inset-top,0px));background:var(--tx);color:var(--bg);border-radius:12px;padding:12px 14px;z-index:20;display:none}
+.menu{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:15}
+.menu div{background:var(--card);width:240px;height:100%;padding:60px 16px}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:12px 0;font-size:16px;cursor:pointer}
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<div class="menu" id="menu"><div id="menuin"></div></div>
+<main>
+<header><button class="ic" id="hb" aria-label="メニュー">☰</button><h1 id="ttl">ホーム</h1><span class="muted" id="today"></span></header>
+<section id="v-home"></section>
+<section id="v-cal" hidden></section>
+<section id="v-map" hidden></section>
+<section id="v-set" hidden></section>
+</main>
+<nav class="b" id="nav"></nav>
+<script>
+(function(){
+var TABS=[["home","🏠","ホーム"],["cal","📅","カレンダー"],["map","📍","地図"],["set","⚙️","設定"]];
+var DEF={items:[],places:[],set:{notify:false,min:60,blink:true,msg:"今日の目標を確認しましょう",route:""}};
+var S;try{S=JSON.parse(localStorage.getItem("yotei")||"null")}catch(e){S=null}
+S=S||JSON.parse(JSON.stringify(DEF));S.set=Object.assign({},DEF.set,S.set||{});
+function save(){try{localStorage.setItem("yotei",JSON.stringify(S))}catch(e){}}
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function ymd(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+var now=new Date(),TODAY=ymd(now),sel=TODAY,vy=now.getFullYear(),vm=now.getMonth(),tab="home",edit=null,timer=null,mcp=null,G=[],gst="未接続",armed=null,mq="",locT="未取得",GS="Google Calendar";
+$("today").textContent=(now.getMonth()+1)+"/"+now.getDate();
+function toast(t){var e=$("toast");e.textContent=t;e.style.display="block";setTimeout(function(){e.style.display="none"},4000)}
+function go(t){tab=t;TABS.forEach(function(x){$("v-"+x[0]).hidden=x[0]!==t;if(x[0]===t)$("ttl").textContent=x[2]});$("menu").style.display="none";render()}
+function goals(d){return S.items.filter(function(i){return i.date===d&&i.type==="goal"})}
+function dayItems(d){return S.items.concat(G).filter(function(i){return i.date===d}).sort(function(a,b){return (a.time||"99").localeCompare(b.time||"99")})}
+function listHtml(d){var a=dayItems(d);if(!a.length)return '<p class="muted">この日の目標・予定はありません</p>';
+return a.map(function(i){return '<div class="it"><div class="m" data-e="'+i.id+'"><span class="tag">'+(i.g?"Google":i.type==="goal"?"目標":"予定")+'</span> '+esc(i.title)+(i.time?' <span class="muted">'+i.time+'</span>':'')+'</div><button class="btn del" data-d="'+i.id+'">'+(armed===i.id?"本当に削除":"削除")+'</button></div>'}).join("")}
+function formHtml(){var e=S.items.filter(function(i){return i.id===edit})[0]||{type:"goal",title:"",date:sel,time:""};
+return '<div class="card"><b>'+(edit?"編集":"追加")+'</b><div class="row"><select id="f-type"><option value="goal"'+(e.type==="goal"?" selected":"")+'>目標</option><option value="event"'+(e.type==="event"?" selected":"")+'>予定</option></select><input type="date" id="f-date" value="'+e.date+'"></div><div class="row"><input id="f-title" placeholder="内容" value="'+esc(e.title)+'"><input type="time" id="f-time" value="'+e.time+'"></div>'+(mcp&&!edit?'<label class="sw">Googleカレンダーにも追加<input type="checkbox" id="f-g"></label>':'')+'<div class="row"><button class="btn" id="f-ok">'+(edit?"更新":"追加")+'</button>'+(edit?'<button class="btn ghost" id="f-no">取消</button>':'')+'</div></div>'}
+function calHtml(){var f=new Date(vy,vm,1),n=new Date(vy,vm+1,0).getDate(),h='<div class="nav"><button class="ic" id="pm">‹</button><b>'+vy+"年"+(vm+1)+'月</b><button class="ic" id="nm">›</button></div><div class="cal">';
+"日月火水木金土".split("").forEach(function(c){h+='<div class="h">'+c+'</div>'});
+for(var i=0;i<f.getDay();i++)h+='<span></span>';
+for(var d=1;d<=n;d++){var k=vy+"-"+String(vm+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");h+='<button data-c="'+k+'" class="'+(k===TODAY?"t ":"")+(k===sel?"s":"")+'">'+d+(dayItems(k).length?'<i class="dot"></i>':'')+'</button>'}
+return h+'</div>'}
+function home(){var g=goals(TODAY);
+$("v-home").innerHTML='<div class="ribbon'+(S.set.blink&&g.length?" blink":"")+'"><small>今日の目標</small>'+(g.length?'<ul>'+g.map(function(x){return '<li>'+esc(x.title)+'</li>'}).join("")+'</ul>':'<b>まだ目標がありません</b>')+'</div><div class="card">'+calHtml()+'</div><div class="card"><b>'+sel+'</b>'+listHtml(sel)+'</div>'+formHtml()}
+function cal(){$("v-cal").innerHTML='<div class="card">'+calHtml()+'</div><div class="card"><b>'+sel+'</b>'+listHtml(sel)+'</div>'+formHtml()+'<div class="card"><b>Googleカレンダー</b><p class="muted">'+gst+'</p><div class="row"><button class="btn" id="gc">Googleと接続</button><button class="btn ghost" id="gs"'+(mcp?"":" disabled")+'>再読み込み</button></div></div>'}
+function gm(u){return "https://www.google.com/maps/"+u}
+function map(){var p=S.places.map(function(x,i){return '<div class="it"><div class="m">'+esc(x.name)+' <span class="muted">'+x.at+'</span></div><button class="btn del" data-p="'+i+'">削除</button></div>'}).join("")||'<p class="muted">履歴はまだありません</p>';
+$("v-map").innerHTML=''+(mq?'<div class="card"><iframe title="地図" src="https://www.google.com/maps?q='+encodeURIComponent(mq)+'&output=embed" style="width:100%;height:260px;border:0;border-radius:10px" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe><a class="muted" target="_blank" rel="noopener" href="'+gm("search/?api=1&query="+encodeURIComponent(mq))+'">地図が表示されない場合はGoogleマップで開く</a></div>':'')+'<div class="card"><b>現在地</b><p class="muted" id="loc">'+locT+'</p><div class="row"><button class="btn" id="gl">現在地を取得</button><a class="btn ghost" id="gn" target="_blank" rel="noopener" style="text-align:center;text-decoration:none" href="'+gm("search/?api=1&query=近く")+'">近くを地図で見る</a></div></div><div class="card"><b>場所を検索・経路</b><div class="row"><input id="q" placeholder="目的地"></div><div class="row"><button class="btn" id="sq">地図で検索</button><button class="btn ghost" id="rt">現在地から経路</button></div></div><div class="card"><b>行った場所の履歴</b><div class="row"><input id="pn" placeholder="場所の名前"><button class="btn" id="pa" style="flex:0 0 auto">記録</button></div>'+p+'</div>'}
+function setv(){var s=S.set;$("v-set").innerHTML='<div class="card"><label class="sw">通知<input type="checkbox" id="s-n"'+(s.notify?" checked":"")+'></label><label class="sw">点滅<input type="checkbox" id="s-b"'+(s.blink?" checked":"")+'></label><div class="row"><select id="s-i"><option value="30">30分ごと</option><option value="60">1時間ごと</option><option value="c">カスタム</option></select><input type="number" id="s-m" min="1" value="'+s.min+'" aria-label="分"></div><div class="row"><input id="s-t" value="'+esc(s.msg)+'" placeholder="通知メッセージ"></div><div class="row"><button class="btn" id="s-sv">保存</button><button class="btn ghost" id="s-ts">テスト送信</button></div><p class="muted">通知はこのページを開いている間だけ届きます。</p></div><div class="card"><b>お気に入りの道</b><div class="row"><input id="s-r" placeholder="例：自宅 → 駅（川沿い）" value="'+esc(s.route)+'"></div><button class="btn" id="s-rs">保存</button></div><div class="card"><b>Googleカレンダー連携</b><p class="muted">Google CloudのOAuthクライアントIDを入力してください。</p><div class="row"><input id="s-c" placeholder="xxxx.apps.googleusercontent.com" value="'+esc(CID)+'"></div><button class="btn" id="s-cs">保存</button></div>';
+$("s-i").value=s.min==30||s.min==60?String(s.min):"c"}
+function render(){({home:home,cal:cal,map:map,set:setv})[tab]();
+$("nav").innerHTML=TABS.map(function(x){return '<button data-t="'+x[0]+'" class="'+(x[0]===tab?"on":"")+'"><span>'+x[1]+'</span>'+x[2]+'</button>'}).join("");
+$("menuin").innerHTML=TABS.map(function(x){return '<button data-t="'+x[0]+'">'+x[1]+" "+x[2]+'</button>'}).join("")}
+function notify(){var g=goals(TODAY).map(function(x){return x.title}).join("、"),t=S.set.msg+(g?"：":"")+g;toast(t);
+try{if("Notification" in window&&Notification.permission==="granted")new Notification("今日の目標",{body:t})}catch(e){}}
+function sched(){clearInterval(timer);if(S.set.notify)timer=setInterval(notify,Math.max(1,S.set.min)*60000)}
+document.addEventListener("click",function(ev){var t=ev.target.closest("button,a");if(!t)return;var d=t.dataset,id=t.id;
+if(id==="hb"){$("menu").style.display="block";return}
+if(ev.target.id==="menu"||ev.target.parentNode.id==="menu"){$("menu").style.display="none";return}
+if(d.t){go(d.t);return}
+if(d.c){sel=d.c;edit=null;render();return}
+if(d.e){if(d.e.indexOf("g:")===0){toast("Googleの予定は削除のみ対応です");return}edit=d.e;var it=S.items.filter(function(i){return i.id===edit})[0];if(it)sel=it.date;render();return}
+if(d.d){if(d.d.indexOf("g:")===0){if(armed!==d.d){armed=d.d;render();return}armed=null;gdelete(d.d.slice(2));return}S.items=S.items.filter(function(i){return i.id!==d.d});save();edit=null;render();return}
+if(d.p){S.places.splice(+d.p,1);save();render();return}
+if(id==="gc"){gauth();return}if(id==="gs"){gsync();return}if(id==="pm"){vm--;if(vm<0){vm=11;vy--}render();gsync();return}
+if(id==="nm"){vm++;if(vm>11){vm=0;vy++}render();gsync();return}
+if(id==="f-no"){edit=null;render();return}
+if(id==="f-ok"){var ti=$("f-title").value.trim();if(!ti){toast("内容を入力してください");return}
+var o={type:$("f-type").value,title:ti,date:$("f-date").value||sel,time:$("f-time").value};
+if($("f-g")&&$("f-g").checked){gcreate(o);return}if(edit){S.items=S.items.map(function(i){return i.id===edit?Object.assign({id:edit},o):i})}else{o.id=String(Date.now());S.items.push(o)}
+sel=o.date;edit=null;save();render();return}
+if(id==="gl"){if(!navigator.geolocation){$("loc").textContent="この端末では取得できません";return}
+$("loc").textContent="取得中…";navigator.geolocation.getCurrentPosition(function(p){var c=p.coords.latitude.toFixed(5)+","+p.coords.longitude.toFixed(5);locT=c;mq=c;render()},function(){$("loc").textContent="取得できませんでした（許可を確認してください）"});return}
+if(id==="sq"||id==="rt"){var q=$("q").value.trim();if(!q){toast("目的地を入力してください");return}
+if(id==="sq"){mq=q;render();return}window.open(gm("dir/?api=1&destination="+encodeURIComponent(q)+"&travelmode=walking"),"_blank","noopener");return}
+if(id==="pa"){var n=$("pn").value.trim();if(!n)return;S.places.unshift({name:n,at:TODAY});save();render();return}
+if(id==="s-sv"){var v=$("s-i").value,m=v==="c"?+$("s-m").value||60:+v;S.set.min=m;S.set.notify=$("s-n").checked;S.set.blink=$("s-b").checked;S.set.msg=$("s-t").value||DEF.set.msg;save();sched();
+if(S.set.notify&&"Notification" in window&&Notification.permission==="default"){try{Notification.requestPermission()}catch(e){}}toast("保存しました");return}
+if(id==="s-ts"){notify();return}
+if(id==="s-cs"){CID=$("s-c").value.trim();try{localStorage.setItem("yotei-cid",CID)}catch(e){}toast("保存しました");return}
+if(id==="s-rs"){S.set.route=$("s-r").value;save();toast("保存しました")}});
+var CID="";try{CID=localStorage.getItem("yotei-cid")||""}catch(e){}
+var API="https://www.googleapis.com/calendar/v3/calendars/primary/events";
+function gerr(e){var c=e&&e.status;return c===401?"接続の有効期限が切れました。再接続してください":c===403?"権限がありません（Calendar APIの有効化とテストユーザー登録を確認）":"Googleカレンダーに接続できませんでした"}
+function pad(n){return String(n).padStart(2,"0")}
+function iso(d){return ymd(d)+"T"+pad(d.getHours())+":"+pad(d.getMinutes())+":00"}
+function gapi(m,p,body){return fetch(API+p,{method:m,headers:{Authorization:"Bearer "+mcp,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){if(r.status===204)return null;return r.json().then(function(j){if(!r.ok){var e=new Error("g");e.status=r.status;throw e}return j})})}
+function gauth(){if(!CID){toast("設定でクライアントIDを入力してください");go("set");return}
+if(!window.google||!google.accounts){toast("Googleのスクリプトを読み込めていません");return}
+google.accounts.oauth2.initTokenClient({client_id:CID,scope:"https://www.googleapis.com/auth/calendar.events",callback:function(r){if(r.error){gst="接続に失敗しました："+r.error;render();return}
+mcp=r.access_token;setTimeout(function(){mcp=null;gst="接続の有効期限が切れました。再接続してください";render()},Math.max(60,r.expires_in-60)*1000);gsync()}}).requestAccessToken()}
+function gsync(){if(!mcp)return;gst="読み込み中…";var a=new Date(vy,vm,1),b=new Date(vy,vm+1,1);
+gapi("GET","?singleEvents=true&orderBy=startTime&maxResults=250&timeMin="+encodeURIComponent(a.toISOString())+"&timeMax="+encodeURIComponent(b.toISOString())).then(function(j){
+G=((j&&j.items)||[]).map(function(e){var s=e.start||{},d,t="";if(s.dateTime){var x=new Date(s.dateTime);d=ymd(x);t=pad(x.getHours())+":"+pad(x.getMinutes())}else d=s.date;return{id:"g:"+e.id,type:"event",title:e.summary||"(無題)",date:d,time:t,g:1}}).filter(function(x){return x.date});
+gst="同期済み："+vy+"年"+(vm+1)+"月に"+G.length+"件";render()}).catch(function(e){G=[];gst=gerr(e);render()})}
+function gcreate(o){var t=(o.type==="goal"?"【目標】":"")+o.title,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,body;
+if(o.time){var s=new Date(o.date+"T"+o.time+":00"),e=new Date(s.getTime()+36e5);body={summary:t,start:{dateTime:iso(s),timeZone:tz},end:{dateTime:iso(e),timeZone:tz}}}
+else{var n=new Date(o.date+"T00:00:00");n.setDate(n.getDate()+1);body={summary:t,start:{date:o.date},end:{date:ymd(n)}}}
+gapi("POST","",body).then(function(){sel=o.date;edit=null;toast("Googleカレンダーに追加しました");gsync()}).catch(function(e){toast(gerr(e))})}
+function gdelete(id){gapi("DELETE","/"+encodeURIComponent(id)).then(function(){toast("削除しました");gsync()}).catch(function(e){toast(gerr(e))})}
+sched();go("home");
+})();
+</script>
+</body>
+</html>
